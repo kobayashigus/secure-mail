@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from backend.app.api.core.health import check_health
+from backend.app.core.health import check_health
 
 router = APIRouter()
 

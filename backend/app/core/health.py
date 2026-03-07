@@ -1,5 +1,5 @@
-from backend.app.api.core.config import settings
-from backend.app.api.database.session import engine
+from backend.app.core.config import settings
+from backend.app.database.session import engine
 from sqlalchemy import text
 
 async def check_health():
