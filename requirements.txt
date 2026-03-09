@@ -4,4 +4,4 @@ sqlalchemy
 pydantic
 pydantic_settings
 alembic
-poetry
+psycopg2-binary

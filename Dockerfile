@@ -2,15 +2,10 @@ FROM python:3.11
 
 WORKDIR /app
 
-ENV POETRY_NO_INTERACTION=1
-ENV POETRY_VIRTUALENVS_CREATE=false
+COPY requirements.txt .
 
-RUN pip install poetry
-
-COPY pyproject.toml poetry.lock* ./
-
-RUN poetry install --no-root
+RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-CMD ["uvicorn", "backend.app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+CMD ["uvicorn", "backend.app.main:app", "--host", "0.0.0.0", "--port", "8000"]
