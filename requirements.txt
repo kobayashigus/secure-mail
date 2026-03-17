@@ -5,3 +5,5 @@ pydantic
 pydantic_settings
 alembic
 psycopg2-binary
+passlib[argon2]
+pydantic[email]
