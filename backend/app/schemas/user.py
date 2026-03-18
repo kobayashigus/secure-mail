@@ -1,5 +1,6 @@
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, ConfigDict
 from uuid import UUID
+from typing import Optional
 
 class UserBase(BaseModel):
     email: EmailStr
@@ -10,6 +11,6 @@ class UserCreate(UserBase):
 
 class UserResponse(UserBase):
     id: UUID
+    is_active: bool = True
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

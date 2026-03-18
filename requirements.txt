@@ -7,3 +7,5 @@ alembic
 psycopg2-binary
 passlib[argon2]
 pydantic[email]
+python-jose[cryptography]
+python-dotenv

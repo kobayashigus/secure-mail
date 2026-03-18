@@ -3,6 +3,6 @@ from backend.app.core.health import check_health
 
 router = APIRouter()
 
-@router.get("/health", tags=["Health"])
+@router.get("/")
 async def health_check():
     return await check_health()
