@@ -1,39 +1,52 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
-from pydantic import BaseModel
+from redis import Redis
 from backend.app.dependencies.database import get_db
-from backend.app.core.security import create_access_token, decode_token
-from backend.app.models.user import User
+from backend.app.dependencies.redis import get_redis
+from backend.app.services.auth_service import AuthService
 
 router = APIRouter()
 
 
-class RefreshRequest(BaseModel):
-    refresh_token: str
-
-
 @router.post("/refresh")
-def refresh_access_token(body: RefreshRequest, db: Session = Depends(get_db)):
-    payload = decode_token(body.refresh_token)
+def refresh_access_token(
+        request: Request,
+        response: Response,
+        db: Session = Depends(get_db),
+        redis: Redis = Depends(get_redis)
+):
+    refresh_token_raw = request.cookies.get("refresh_token")
 
-    if not payload or payload.get("type") != "refresh":
+    if not refresh_token_raw:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Refresh token inválido ou expirado"
+            status_code=401,
+            detail="Sessão expirada ou Refresh Token ausente"
         )
 
-    user_id = payload.get("sub")
+    auth_service = AuthService(db, redis)
 
-    user = db.query(User).filter(User.id == user_id).first()
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Usuário não encontrado"
-        )
+    new_access, new_refresh = auth_service.refresh_session(
+        refresh_token_raw=refresh_token_raw,
+        ip=request.client.host,
+        ua=request.headers.get("user-agent", "Unknown")
+    )
 
-    new_access_token = create_access_token(data={"sub": str(user.id), "type": "access"})
+    response.set_cookie(
+        key="access_token",
+        value=new_access,
+        httponly=True,
+        secure=True,
+        samesite="lax",
+        max_age=1800  # 30 minutos
+    )
 
-    return {
-        "access_token": new_access_token,
-        "token_type": "bearer"
-    }
+    response.set_cookie(
+        key="refresh_token",
+        value=new_refresh,
+        httponly=True,
+        secure=True,
+        samesite="lax",
+        max_age=604800  # 7 dias
+    )
+
+    return {"message": "Sessão renovada com sucesso"}
