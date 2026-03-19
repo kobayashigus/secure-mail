@@ -1,20 +1,27 @@
 import uuid
-from fastapi import Depends, HTTPException, status
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi import Depends, HTTPException, status, Request
 from jose import jwt, JWTError
-from backend.app.core.config import settings
 from sqlalchemy.orm import Session
+from backend.app.core.config import settings
 from backend.app.dependencies.database import get_db
 from backend.app.models.user import User
 
-security = HTTPBearer()
-
 
 def get_current_user(
-        credentials: HTTPAuthorizationCredentials = Depends(security),
+        request: Request,
         db: Session = Depends(get_db)
 ):
-    token = credentials.credentials
+    token = request.cookies.get("access_token")
+
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Não autenticado: Cookie de acesso ausente"
+        )
+
+    if token.startswith("Bearer "):
+        token = token.replace("Bearer ", "")
+
     try:
         payload = jwt.decode(
             token,

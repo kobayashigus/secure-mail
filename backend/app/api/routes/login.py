@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Request
+from fastapi import APIRouter, Depends, HTTPException, status, Request, Response
 from sqlalchemy.orm import Session
 from redis import Redis
 
@@ -16,6 +16,7 @@ router = APIRouter()
 @limiter.limit("7/minute")
 def login(
         request: Request,
+        response: Response,
         user_data: UserLogin,
         db: Session = Depends(get_db),
         redis_conn: Redis = Depends(get_redis)
@@ -50,12 +51,28 @@ def login(
 
     user_id_str = str(db_user.id)
 
-    access_token = create_access_token(data={"sub": user_id_str, "type": "access"})
-    refresh_token = create_refresh_token(data={"sub": user_id_str, "type": "refresh"})
+    access_token = create_access_token(data={"sub": str(db_user.id), "type": "access"})
+    refresh_token = create_refresh_token(data={"sub": str(db_user.id), "type": "refresh"})
     logger.info(f"LOGIN SUCESSO | Usuário: {db_user.username} ({user_data.email}) | IP: {ip}")
 
-    return {
-        "access_token": access_token,
-        "refresh_token": refresh_token,
-        "token_type": "bearer"
-    }
+    response.set_cookie(
+        key="access_token",
+        value=f"Bearer {access_token}",
+        httponly=True,
+        max_age=1800,
+        expires=1800,
+        samesite="lax",
+        secure=True,
+    )
+
+    return {"message": "Login realizado com sucesso"}
+
+@router.post("/logout")
+def logout(response: Response):
+    response.delete_cookie(
+        key="access_token",
+        httponly=True,
+        samesite="lax",
+        secure=True
+    )
+    return {"message": "Logout realizado com sucesso"}
