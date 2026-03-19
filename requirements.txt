@@ -9,3 +9,5 @@ passlib[argon2]
 pydantic[email]
 python-jose[cryptography]
 python-dotenv
+slowapi
+redis

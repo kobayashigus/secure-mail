@@ -1,23 +1,50 @@
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Request
 from sqlalchemy.orm import Session
-from backend.app.schemas.user import UserCreate
+from redis import Redis
+
+from backend.app.schemas.user import UserLogin
 from backend.app.core.security import verify_password, create_refresh_token, create_access_token
 from backend.app.dependencies.database import get_db
 from backend.app.models.user import User
+from backend.app.core.ratelimit import limiter
+from backend.app.dependencies.redis import get_redis
 
 router = APIRouter()
 
 @router.post("/")
-def login(user: UserCreate, db: Session = Depends(get_db)):
-    db_user = db.query(User).filter(User.email == user.email).first()
-    if not db_user or not verify_password(user.password, db_user.password):
+@limiter.limit("10/minute")
+def login(
+        request: Request,
+        user_data: UserLogin,
+        db: Session = Depends(get_db),
+        redis_conn: Redis = Depends(get_redis)
+):
+    retry_key = f"login_retries:{user_data.email}"
+
+    retries = redis_conn.get(retry_key)
+    if retries and int(retries) >= 5:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Muitas tentativas de senha errada. Tente novamente em 10 minutos."
+        )
+
+    db_user = db.query(User).filter(User.email == user_data.email).first()
+
+    if not db_user or not verify_password(user_data.password, db_user.password):
+        redis_conn.incr(retry_key)
+        redis_conn.expire(retry_key, 600)
+
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Email ou senha inválidos",
         )
 
-    access_token = create_access_token( data={"sub": str(db_user.id), "type": "access"})
-    refresh_token = create_refresh_token(data={"sub": str(db_user.id)})
+    redis_conn.delete(retry_key)
+
+    user_id_str = str(db_user.id)
+
+    access_token = create_access_token(data={"sub": user_id_str, "type": "access"})
+    refresh_token = create_refresh_token(data={"sub": user_id_str, "type": "refresh"})
 
     return {
         "access_token": access_token,
