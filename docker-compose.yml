@@ -29,6 +29,8 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+    expose:
+      - "5432"
     logging:
       driver: "json-file"
       options:

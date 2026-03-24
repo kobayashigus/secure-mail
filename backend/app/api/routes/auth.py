@@ -1,6 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy.orm import Session
-from redis import Redis
 from backend.app.dependencies.database import get_db
 from backend.app.dependencies.redis import get_redis
 from backend.app.services.auth_service import AuthService
@@ -8,21 +7,17 @@ from backend.app.core.config import settings
 
 router = APIRouter()
 
-
 @router.post("/refresh")
-def refresh_access_token(
-        request: Request,
-        response: Response,
-        db: Session = Depends(get_db),
-        redis: Redis = Depends(get_redis)
+async def refresh_access_token(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+    redis = Depends(get_redis)
 ):
     refresh_token_raw = request.cookies.get("refresh_token")
 
     if not refresh_token_raw:
-        raise HTTPException(
-            status_code=401,
-            detail="Sessão expirada ou Refresh Token ausente"
-        )
+        raise HTTPException(status_code=401, detail="Refresh Token ausente.")
 
     auth_service = AuthService(db, redis)
 
@@ -38,7 +33,7 @@ def refresh_access_token(
         httponly=True,
         secure=True,
         samesite="lax",
-        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES
+        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
     )
 
     response.set_cookie(
@@ -47,7 +42,7 @@ def refresh_access_token(
         httponly=True,
         secure=True,
         samesite="lax",
-        max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS
+        max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS * 86400
     )
 
-    return {"message": "Sessão renovada com sucesso"}
+    return {"status": "success", "message": "Tokens rotacionados com segurança."}

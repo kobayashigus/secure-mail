@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from backend.app.core.config import settings
 from backend.app.dependencies.database import get_db
 from backend.app.models.user import User
-
+from backend.app.core.logger import logger
 
 def get_current_user(
         request: Request,
@@ -16,7 +16,7 @@ def get_current_user(
     if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Não autenticado: Cookie de acesso ausente"
+            detail="Não autenticado: Sessão ausente"
         )
 
     if token.startswith("Bearer "):
@@ -32,14 +32,24 @@ def get_current_user(
         if payload.get("type") != "access":
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Token de tipo inválido. Use um Access Token."
+                detail="Token de tipo inválido."
+            )
+
+        token_ua = payload.get("ua")
+        current_ua = request.headers.get("user-agent", "Unknown")
+
+        if token_ua and token_ua != current_ua:
+            logger.warning(f"Divergência de User-Agent detectada! Token: {token_ua} | Atual: {current_ua}")
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Contexto de acesso inválido. Segurança comprometida."
             )
 
         user_id_str: str = payload.get("sub")
         if user_id_str is None:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Token inválido: identificador do usuário ausente"
+                detail="Identificador do usuário ausente no token"
             )
 
         try:
@@ -47,26 +57,30 @@ def get_current_user(
         except ValueError:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Formato de ID de usuário inválido no token"
+                detail="Formato de ID de usuário inválido"
             )
 
     except jwt.ExpiredSignatureError:
+        logger.info(f"AUTH: Token expirado para o IP {request.client.host}")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="O token expirou"
+            detail="Sessão expirada. Por favor, renove seu acesso."
         )
-    except jwt.JWTError:
+
+    except jwt.JWTError as e:
+        logger.critical(f"SECURITY: Erro de assinatura JWT detectado! Erro: {str(e)} | IP: {request.client.host}")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Erro ao validar o token"
+            detail="Erro na validação da assinatura digital"
         )
 
     user = db.query(User).filter(User.id == user_id).first()
 
     if not user:
+        logger.error(f"AUTH: Token válido para usuário inexistente: {user_id}")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Usuário não encontrado no sistema"
+            detail="Usuário inexistente ou desativado"
         )
 
     return user
