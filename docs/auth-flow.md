@@ -1,46 +1,64 @@
-#  Fluxo de Autenticação - SecureMail API
+# Fluxo de Autenticação - SecureMail API
 
-Este documento detalha o ciclo de vida da autenticação de usuários, integrando **JWT**, **HttpOnly Cookies** e **Gerenciamento de Sessões** via PostgreSQL e Redis.
+Este documento detalha o ciclo de vida da autenticação, integrando segurança em camadas com **FastAPI**, **PostgreSQL (Sessões)** e **Redis (Proteção de Borda)**.
 
 ---
 
-## 1. Processo de Login e Criação de Sessão
-1. **Entrada de Dados:** O usuário envia as credenciais `email` e `password`.
-2. **Sanitização e Segurança:**
-    * A API valida o formato dos dados via **Pydantic Schemas**.
-    * O **Rate Limit** (Redis) verifica se o IP excedeu o limite de requisições.
-    * O **Redis** verifica se o e-mail está em bloqueio temporário por múltiplas falhas de senha.
-3. **Autenticação:** A senha é comparada com o hash (**Argon2**) armazenado no PostgreSQL.
-4. **Persistência da Sessão:**
-    * A API gera um par de tokens: **Access Token** (curto) e **Refresh Token** (longo).
-    * Um registro é criado na tabela `user_sessions` contendo: `user_id`, o hash do `refresh_token`, o `user-agent` e a data de expiração.
-5. **Finalização:** Logs registram o sucesso e o contador de tentativas no Redis é resetado.
+## 1. Processo de Login e Defesa Ativa
+O sistema utiliza uma estratégia de "fail-fast" para proteger as contas de usuários contra acessos indevidos.
+
+1.  **Proteção Anti-Brute Force (Redis):**
+    * Antes de consultar o banco de dados, a API verifica no Redis o contador `login_retries:{email}`.
+    * **Bloqueio:** Após **5 tentativas falhas**, o acesso é bloqueado temporariamente por **10 minutos** (600s).
+2.  **Validação de Credenciais:**
+    * A senha é comparada via **Argon2** (através do `verify_password`).
+    * Em caso de falha, o contador no Redis é incrementado e o evento é registrado no `logger.warning` com IP e User-Agent.
+3.  **Criação de Sessão Persistente:**
+    * Após o sucesso, o contador de erros no Redis é deletado.
+    * Gera-se um par de tokens (Access e Refresh) via JWT.
+    * A sessão é registrada na tabela `user_sessions` (detalhada no item 4).
 
 ## 2. Emissão e Armazenamento de Tokens
-Os tokens são entregues exclusivamente via **Cookies HttpOnly** para mitigar riscos de XSS:
-1. **`access_token`:** Armazenado em cookie com expiração curta (ex: 15 min).
-2. **`refresh_token`:** Armazenado em cookie com expiração longa (ex: 7 a 30 dias), vinculado à sessão no banco.
-3. **Flags de Segurança:**
+Os tokens são entregues exclusivamente via **Cookies HttpOnly**, mitigando riscos de ataques XSS.
+
+* **`access_token`:** Expiração curta (configurada no `.env`), usado para autorizar requisições.
+* **`refresh_token`:** Expiração longa (7 dias), usado exclusivamente para renovar o acesso.
+* **Flags de Segurança:**
     * `HttpOnly`: Impede acesso via JavaScript.
     * `SameSite=Lax`: Proteção contra ataques CSRF.
-    * `Secure`: Garante envio apenas via HTTPS.
+    * `Secure=True`: Garante envio apenas via túneis HTTPS.
 
 ## 3. Rotação de Tokens (Refresh Flow)
-Quando o `access_token` expira, o sistema mantém a sessão ativa sem novo login manual:
-1. O cliente consome o endpoint `/refresh` enviando o cookie do `refresh_token`.
-2. A API valida a assinatura do token e busca o hash correspondente na tabela `user_sessions`.
-3. **Estratégia de Rotação:**
-    * O registro da sessão antiga é deletado ou invalidado no banco.
-    * Um **novo par** de tokens (Access + Refresh) é gerado.
-    * Um novo registro de sessão é inserido no banco para o próximo ciclo.
-4. **Proteção de Reuso:** Se um `refresh_token` antigo/já usado for apresentado, a API detecta uma possível intrusão e revoga todas as sessões do usuário.
+O sistema implementa **Refresh Token Rotation**, garantindo que cada `refresh_token` seja usado apenas uma vez.
 
-## 4. Acesso a Rotas Protegidas
-1. O navegador envia automaticamente o cookie `access_token` em cada requisição privada.
-2. A dependência `get_current_user` extrai e valida o token (assinatura e expiração).
-3. **Vínculo de Contexto:** A API pode comparar o `user-agent` da requisição com o armazenado na sessão para garantir que o dispositivo não mudou abruptamente.
-4. O `user_id` é extraído do payload para buscar o objeto do usuário e injetá-lo na rota.
+1.  **Validação de Hash:** O sistema não armazena o token em texto limpo. Ele gera um hash **SHA-256** do token recebido e busca a correspondência no banco.
+2.  **Ciclo de Renovação:**
+    * A sessão antiga é marcada como `is_active = False` e recebe um timestamp em `revoked_at`.
+    * Um **novo par** (Access + Refresh) é gerado.
+    * Uma **nova linha** de sessão é inserida no banco de dados para o novo ciclo.
+3.  **Detecção de Reuso:** Se um token já desativado ou inexistente for apresentado, a API nega o acesso imediatamente, prevenindo ataques de replicação de sessão.
 
-## 5. Logout e Revogação
-1. **Invalidação no Servidor:** O endpoint `/logout` deleta permanentemente o registro da sessão na tabela `user_sessions`, invalidando o `refresh_token`.
-3. **Limpeza no Cliente:** A API responde com o comando `delete_cookie` para remover os tokens do navegador.
+
+
+## 4. Gestão de Sessões e Fingerprinting
+Diferente de autenticações JWT puras, esta API mantém controle granular sobre cada dispositivo logado.
+
+* **Vínculo de Contexto:** Cada registro em `user_sessions` armazena o **IP Address** e o **User-Agent** do dispositivo no momento do login/refresh.
+* **Persistência:** O uso do PostgreSQL permite que o administrador (ou o usuário) revogue sessões específicas remotamente.
+* **Trilha de Auditoria:** Logs registram sucessos e falhas, permitindo identificar padrões de ataque em tempo real.
+
+## 5. Logout e Invalidação
+1.  **Lado Servidor:** O endpoint `/logout` localiza o hash do token atual e define `is_active = False`, invalidando permanentemente aquele refresh token no banco.
+2.  **Lado Cliente:** A API responde com o comando `delete_cookie` para remover os rastros de autenticação do navegador.
+
+---
+
+### Resumo Técnico de Features Implementadas
+
+| Componente | Tecnologia | Finalidade |
+| :--- | :--- | :--- |
+| **Hashing de Senha** | Argon2 | Proteção contra ataques de dicionário e GPU. |
+| **Rate Limit** | Redis (SlowAPI) | Prevenção de DoS e Brute Force. |
+| **Integridade de Token** | SHA-256 | Proteção do banco contra vazamento de tokens ativos. |
+| **Sessões** | SQLAlchemy (Postgres) | Controle de estado e revogação de dispositivos. |
+| **Log de Auditoria** | Python Logging | Rastreabilidade de eventos críticos de segurança. |

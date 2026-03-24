@@ -25,7 +25,7 @@ class AuthService:
             logger.warning(f"BRUTE FORCE BLOQUEADO | Email: {email} | IP: {ip}")
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Muitas tentativas. Bloqueado por 10 minutos."
+                detail="Muitas tentativas. Tente novamente mais tarde."
             )
 
         db_user = self.db.query(User).filter(User.email == email).first()

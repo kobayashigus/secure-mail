@@ -4,6 +4,7 @@ from redis import Redis
 from backend.app.dependencies.database import get_db
 from backend.app.dependencies.redis import get_redis
 from backend.app.services.auth_service import AuthService
+from backend.app.core.config import settings
 
 router = APIRouter()
 
@@ -37,7 +38,7 @@ def refresh_access_token(
         httponly=True,
         secure=True,
         samesite="lax",
-        max_age=1800  # 30 minutos
+        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES
     )
 
     response.set_cookie(
@@ -46,7 +47,7 @@ def refresh_access_token(
         httponly=True,
         secure=True,
         samesite="lax",
-        max_age=604800  # 7 dias
+        max_age=settings.REFRESH_TOKEN_EXPIRE_DAYS
     )
 
     return {"message": "Sessão renovada com sucesso"}
