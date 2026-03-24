@@ -8,8 +8,8 @@ Este documento detalha o ciclo de vida da autenticação, integrando segurança 
 
 ## 2. Emissão de Tokens (JWT)
 O sistema utiliza **HS256** para assinatura dos tokens, com as seguintes proteções:
-* **Access Token:** Expiração de 15 minutos. Armazenado em Cookie `HttpOnly`, `Secure` e `SameSite=Lax`.
-* **Refresh Token:** Expiração de 7 dias. Implementa **Refresh Token Rotation**.
+* **Access Token:** Armazenado em Cookie `HttpOnly`, `Secure` e `SameSite=Lax`.
+* **Refresh Token:** Implementa **Refresh Token Rotation**.
 * **Database-Backed:** O hash (SHA-256) do Refresh Token é persistido no PostgreSQL vinculado a uma `session_id`.
 
 ## 3. Validação de Fingerprint (Detecção de Anomalias) (Planejado)
