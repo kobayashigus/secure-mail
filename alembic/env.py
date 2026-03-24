@@ -9,7 +9,8 @@ from alembic import context
 sys.path.append(realpath(split(__file__)[0] + "/../"))
 
 from backend.app.database.base import Base
-
+from backend.app.models.user import User
+from backend.app.models.user_session import UserSession
 
 config = context.config
 
