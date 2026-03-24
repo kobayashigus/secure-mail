@@ -12,7 +12,7 @@ O sistema utiliza **HS256** para assinatura dos tokens, com as seguintes proteç
 * **Refresh Token:** Expiração de 7 dias. Implementa **Refresh Token Rotation**.
 * **Database-Backed:** O hash (SHA-256) do Refresh Token é persistido no PostgreSQL vinculado a uma `session_id`.
 
-## 3. Validação de Fingerprint (Detecção de Anomalias)
+## 3. Validação de Fingerprint (Detecção de Anomalias) (Planejado)
 Durante cada tentativa de `/refresh`, a API compara o contexto atual com o contexto de criação da sessão:
 1.  **User-Agent Match:** Se houver mudança estrutural no navegador ou sistema operacional, a sessão é marcada como suspeita e invalidada.
 2.  **IP Consistency:** Mudanças bruscas de IP (ex: mudança de país em 5 minutos) disparam um log de alerta e podem exigir re-autenticação (2FA planejado).

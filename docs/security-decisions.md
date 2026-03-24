@@ -1,40 +1,40 @@
 # Security Decisions Record (SDR) - Secure Mail API
 
-Este documento registra as decisões de design de segurança tomadas durante o desenvolvimento do projeto, justificando as escolhas técnicas e as mitigações aplicadas.
+Este documento registra as decisões de design de segurança, justificando as escolhas técnicas e as mitigações aplicadas.
 
 ---
 
-## 01. Gestão de Credenciais e Hashing
-* **Decisão:** Utilização do algoritmo **Argon2** para o hashing de senhas.
-* **Contexto:** Senhas não podem ser armazenadas em texto puro. O Argon2 foi escolhido por ser resistente a ataques de GPU e サイドチャネル (side-channel).
-* **Mitigação:** Proteção contra ataques de dicionário e força bruta em caso de vazamento da tabela `users`.
+## SD-001: Hashing de Senhas (Argon2id)
+* **Decisão:** Utilização do algoritmo **Argon2id**.
+* **Contexto:** Senhas não podem ser armazenadas em texto puro e precisam de resistência a ataques de hardware moderno.
+* **Mitigação:** Proteção superior contra ataques de força bruta e Side-Channel em comparação ao Bcrypt/PBKDF2.
 
-## 02. Autenticação e Sessão
-* **Decisão:** Implementação de **JWT (JSON Web Tokens)** com fluxo de **Access** e **Refresh Tokens**.
-* **Contexto:** Necessidade de uma API stateless. O Access Token tem expiração curta, enquanto o Refresh Token permite renovação segura.
-* **Mitigação:** Minimiza o impacto de um token interceptado (Short-lived tokens).
+## SD-002: Gestão de Sessões e Refresh Token Rotation
+* **Decisão:** Implementação de JWT com rotação obrigatória de Refresh Tokens persistida em banco de dados.
+* **Contexto:** Garantir que um token de longa duração interceptado tenha utilidade limitada.
+* **Mitigação:** Detecta tentativas de reuso e permite a revogação global de sessões do usuário em caso de comprometimento.
 
-## 03. Controle de Taxa (Rate Limiting)
-* **Decisão:** Uso da biblioteca `slowapi` integrada ao **Redis**.
-* **Contexto:** Prevenir abuso nos endpoints de login, registro e, futuramente, envio de e-mails.
-* **Mitigação:** Proteção contra DoS (Denial of Service) e Brute Force estruturado.
+## SD-003: Validação de Fingerprint (Contextual Auth)
+* **Decisão:** Comparação do **User-Agent** em todas as validações de token e fluxos de renovação.
+* **Contexto:** Impedir que cookies interceptados sejam utilizados em dispositivos ou navegadores diferentes do original.
+* **Mitigação:** Mitigação ativa de **Session Hijacking**.
 
-## 04. Observabilidade e Auditoria
-* **Decisão:** Middleware customizado para logging detalhado de requisições HTTP.
-* **Contexto:** Captura de IP, User-Agent, Path e Status Code. Logs de erro (>=400) são priorizados.
-* **Mitigação:** Facilita a análise forense e detecção de padrões de ataque (ex: varredura de endpoints inexistentes).
+## SD-004: Armazenamento Seguro de Tokens
+* **Decisão:** Uso de cookies com as flags **HttpOnly**, **Secure** e **SameSite=Lax**.
+* **Contexto:** Evitar roubo de tokens via scripts maliciosos (XSS) e mitigar ataques CSRF.
+* **Mitigação:** Garante que o token nunca seja acessível via JavaScript no Frontend.
 
-## 05. Isolamento de Infraestrutura (Docker)
-* **Decisão:** Segregação de serviços via Docker Compose e uso de volumes para persistência.
-* **Contexto:** O banco de dados PostgreSQL e o Redis rodam em containers isolados.
-* **Mitigação:** Redução da superfície de ataque. 
+## SD-005: Defesa de Borda e Rate Limiting
+* **Decisão:** Uso do **Redis** para controle de taxa de requisições e bloqueio de IPs suspeitos.
+* **Contexto:** Prevenir abuso nos endpoints de login, registro e envio.
+* **Mitigação:** Proteção contra DoS e ataques automatizados de "Credential Stuffing".
 
-## 06. Configuração de DNS e Reputação (Planejado)
-* **Decisão:** Implementação estrita de **SPF, DKIM e DMARC**.
-* **Contexto:** Garantir a entrega de e-mails e evitar que o servidor seja usado para Spoofing.
-* **Mitigação:** Proteção de identidade de marca e combate ao Phishing.
+## SD-006: Isolamento de Infraestrutura (Hardening)
+* **Decisão:** Segregação de serviços via redes internas Docker e remoção de mapeamento de portas externas para PostgreSQL e Redis.
+* **Contexto:** Reduzir a superfície de ataque lateral do servidor.
+* **Mitigação:** Apenas a porta da API (8000) é exposta; o banco de dados é invisível para a rede externa.
 
-## 07. Criptografia de Ponta-a-Ponta (Planejado)
-* **Decisão:** Suporte opcional a **OpenPGP** (GnuPG).
-* **Contexto:** Garantir privacidade total onde nem o administrador do servidor possa ler o conteúdo das mensagens.
-* **Mitigação:** Proteção contra interceptação de dados e acesso não autorizado ao banco de dados.
+## SD-007: Observabilidade e Auditoria Diferenciada
+* **Decisão:** Implementação de logs de segurança com níveis de severidade (INFO, WARNING, CRITICAL).
+* **Contexto:** Necessidade de identificar tentativas de invasão em tempo real.
+* **Mitigação:** Facilita a análise forense e permite a integração futura com ferramentas de IPS/IDS (Intrusion Detection Systems).
